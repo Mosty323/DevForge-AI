@@ -49,6 +49,44 @@ def locations(home):
             "claude-code": home / ".claude" / "skills"}
 
 
+CODEX_DEFAULTS_HEADING = "## DevForge AI defaults"
+CODEX_DEFAULTS = CODEX_DEFAULTS_HEADING + """
+
+- For substantial coding, debugging, testing, code review, design, or Blender work, load the installed devforge-ai skill automatically and follow its relevant workflow.
+- When the user asks whether newly installed tools or skills work, include DevForge AI in the check. Report skill discovery, runtime checks, and any unverified components based on what was actually tested in the current session.
+- Use DevForge Memory only when the current project is approved by the local DevForge Memory setup (its configured project paths or project roots) and only in its configured Obsidian vault. If no project is approved, do not use DevForge Memory.
+"""
+
+
+def codex_agents_path():
+    """Follow Codex's global AGENTS.md discovery precedence."""
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+    override = home / "AGENTS.override.md"
+    if override.is_file() and override.read_text(encoding="utf-8-sig").strip():
+        return override
+    return home / "AGENTS.md"
+
+
+def install_codex_defaults(path):
+    """Append once, retaining the user's existing instructions byte for byte."""
+    if path.is_symlink():
+        raise RuntimeError(f"Existing symlink not modified: {path}")
+    original = path.read_bytes() if path.exists() else b""
+    text = original.decode("utf-8-sig")
+    if any(line.strip() == CODEX_DEFAULTS_HEADING for line in text.splitlines()):
+        print(f"DevForge AI defaults already present: {path}")
+        return
+    newline = b"\r\n" if b"\r\n" in original else b"\n"
+    separator = b"" if not text else (newline if original.endswith(newline) else newline * 2)
+    if original.endswith(newline * 2):
+        separator = b""
+    block = CODEX_DEFAULTS.encode("utf-8").replace(b"\n", newline)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("ab") as out:
+        out.write(separator + block)
+    print(f"Installed DevForge AI defaults: {path}")
+
+
 def skill_name(folder):
     text = (folder / "SKILL.md").read_text(encoding="utf-8")
     top = text.split("---", 2)
@@ -189,6 +227,8 @@ def main():
     targets = [locations(Path.home())[a] for a in agents]
     print("DevForge AI 1.0 |", ", ".join(agents))
     print("Skill directories:", *targets, sep="\n  ")
+    if "codex" in agents:
+        print("Codex global instructions:", codex_agents_path())
     print("Pinned source repositories:", *[s["repo"] + "@" + s["revision"][:8] for s in MANIFEST["sources"]], sep="\n  ")
     if not args.skills_only:
         print("Global npm tools:", ", ".join(f"{n}@{v}" for n, v in VERSIONS.items()))
@@ -198,7 +238,7 @@ def main():
         print("No changes made. Run with --apply to install.")
         return 0
     if not args.yes:
-        if input("Install the listed third-party tools and skills? [y/N] ").strip().lower() not in ("y", "yes"):
+        if input("Apply the listed installation and configuration changes? [y/N] ").strip().lower() not in ("y", "yes"):
             print("No changes made.")
             return 0
     if not shutil.which("git"):
@@ -212,6 +252,8 @@ def main():
         for source in MANIFEST["sources"]:
             sources.extend(acquire(source, Path(work)))
         materialize(sources, targets)
+        if "codex" in agents:
+            install_codex_defaults(codex_agents_path())
     if not args.skills_only:
         # Official published npm packages. No permission relaxation or sudo.
         invoke(["npm", "install", "-g", *[f"{name}@{v}" for name, v in VERSIONS.items()]])
