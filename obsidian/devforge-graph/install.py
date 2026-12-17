@@ -1,51 +1,165 @@
-"""Install DevForge Graph into a chosen existing Obsidian vault."""
+"""Install DevForge Graph into an existing Obsidian vault (no network access)."""
 import argparse
+import datetime
+import json
+import os
 from pathlib import Path
 import shutil
 import sys
 import tempfile
-import datetime
+import zipfile
 
-BASE=Path(__file__).resolve().parent
-FILES=("main.js","manifest.json","styles.css","THREE-LICENSE.txt","main.js.LEGAL.txt")
+BASE = Path(__file__).resolve().parent
+FILES = ("main.js", "manifest.json", "styles.css", "THREE-LICENSE.txt", "main.js.LEGAL.txt")
+PLUGIN = "devforge-graph"
+ARCHIVE = "DevForge-Graph.zip"
+
+
+def registry_paths():
+    home = Path.home()
+    if sys.platform == "win32":
+        return [Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming") / "obsidian" / "obsidian.json"]
+    if sys.platform == "darwin":
+        return [home / "Library" / "Application Support" / "obsidian" / "obsidian.json"]
+    return [
+        Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "obsidian" / "obsidian.json",
+        home / ".var" / "app" / "md.obsidian.Obsidian" / "config" / "obsidian" / "obsidian.json",
+    ]
+
+
+def valid_vault(text):
+    vault = Path(text.strip().strip('"')).expanduser().resolve()
+    config = vault / ".obsidian"
+    if not vault.is_dir() or not config.is_dir() or config.is_symlink():
+        raise ValueError(f"Kein vorhandener Obsidian-Vault mit .obsidian: {vault}")
+    return vault
+
+
+def discover_vaults():
+    found = {}
+    for registry in registry_paths():
+        if not registry.is_file():
+            continue
+        try:
+            records = json.loads(registry.read_text(encoding="utf-8-sig")).get("vaults", {})
+            if not isinstance(records, dict):
+                continue
+            for record in records.values():
+                if not isinstance(record, dict) or not isinstance(record.get("path"), str):
+                    continue
+                try:
+                    path = valid_vault(record["path"])
+                except (OSError, ValueError):
+                    continue
+                found[path] = found.get(path, False) or record.get("open") is True
+        except (OSError, ValueError, AttributeError) as error:
+            print(f"Vault-Liste konnte nicht gelesen werden: {registry}: {error}")
+    return found
+
+
+def choose_vault(explicit, *, yes=False):
+    if explicit:
+        return valid_vault(explicit)
+    vaults = discover_vaults()
+    opened = [path for path, is_open in vaults.items() if is_open]
+    if len(opened) == 1:
+        return opened[0]
+    if len(vaults) == 1:
+        return next(iter(vaults))
+    if yes:
+        raise ValueError("Kein eindeutiger Vault erkannt. Bitte --vault PFAD angeben.")
+    if vaults:
+        print("Gefundene Obsidian-Vaults:")
+        for i, (path, is_open) in enumerate(vaults.items(), 1):
+            print(f"  {i}. {path}" + (" (zuletzt offen)" if is_open else ""))
+        print("  0. Anderen Vault-Pfad eingeben")
+        selection = input("Nummer: ").strip()
+        if selection != "0":
+            if not selection.isdecimal() or not 1 <= int(selection) <= len(vaults):
+                raise ValueError("Ungueltige Auswahl; bitte Installer neu starten.")
+            return list(vaults)[int(selection) - 1]
+    text = input("Vollstaendiger Pfad des vorhandenen Vaults: ").strip()
+    if not text:
+        raise ValueError("Kein Vault angegeben.")
+    return valid_vault(text)
+
+
+def load_payload(base):
+    """Support the extracted installation bundle AND the GitHub source folder."""
+    source = base / PLUGIN
+    if all((source / name).is_file() for name in FILES):
+        payload = {name: (source / name).read_bytes() for name in FILES}
+    elif (base / ARCHIVE).is_file():
+        try:
+            with zipfile.ZipFile(base / ARCHIVE) as archive:
+                payload = {name: archive.read(f"{PLUGIN}/{name}") for name in FILES}
+        except (zipfile.BadZipFile, KeyError) as error:
+            raise ValueError(f"Unvollstaendige Installations-ZIP: {error}") from error
+    else:
+        raise ValueError("Installationsdateien fehlen. Entpacke die ganze DevForge-Graph.zip oder lade den GitHub-Branch als ZIP herunter.")
+    if not all(payload.values()) or json.loads(payload["manifest.json"]).get("id") != PLUGIN:
+        raise ValueError("Ungueltiges Plugin-Paket.")
+    return payload
+
+
+def install_plugin(vault, payload):
+    config = vault / ".obsidian"
+    plugins = config / "plugins"
+    dest = plugins / PLUGIN
+    backup_root = config / "devforge-backups"
+    if any(path.is_symlink() for path in (config, plugins, dest, backup_root)):
+        raise ValueError("Symbolischer Link im Installationsziel; Installation gestoppt.")
+    if any((dest / name).is_symlink() for name in FILES):
+        raise ValueError("Symbolischer Link in Plugin-Dateien; Installation gestoppt.")
+    existing = [name for name in FILES if (dest / name).exists()]
+    if existing:
+        backup = backup_root / ("devforge-graph-backup-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+        backup.mkdir(parents=True)
+        for name in existing:
+            shutil.copy2(dest / name, backup / name)
+        print("Backup:", backup)
+    dest.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest) as tmp:
+        staging = Path(tmp)
+        for name in FILES:
+            (staging / name).write_bytes(payload[name])
+        for name in FILES:
+            (staging / name).replace(dest / name)
+    for name in FILES:
+        if (dest / name).read_bytes() != payload[name]:
+            raise OSError(f"Dateipruefung fehlgeschlagen: {dest / name}")
+    return dest
+
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--vault")
-    parser.add_argument("--yes",action="store_true")
-    args=parser.parse_args()
-    text=args.vault or input("Enter the full path of your existing Obsidian vault: ").strip().strip('"')
-    if not text:
-        raise ValueError("No vault specified")
-    vault=Path(text).expanduser().resolve()
-    config=vault/".obsidian"
-    if not vault.is_dir() or not config.is_dir() or config.is_symlink():
-        raise ValueError("No standard .obsidian folder found. Choose an existing vault or install by hand.")
-    source=BASE/"devforge-graph"
-    if not all((source/f).is_file() for f in FILES):
-        raise ValueError("Extract the entire installation ZIP first.")
-    dest=config/"plugins"/"devforge-graph"
-    if dest.is_symlink() or dest.parent.is_symlink():
-        raise ValueError("Refusing symlinked destination")
-    print("Install destination:",dest)
-    if not args.yes and input("Install the plugin? [y/N] ").strip().lower() not in ("y","yes"):
-        print("Cancelled.");return
-    dest.mkdir(parents=True,exist_ok=True)
-    backup_root=config/"devforge-backups"
-    if backup_root.is_symlink(): raise ValueError("Refusing symlinked backup directory")
-    backup=backup_root/("devforge-graph-backup-"+datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
-    existed=[f for f in FILES if (dest/f).exists()]
-    if any((dest/f).is_symlink() for f in FILES):
-        raise ValueError("Refusing symlinked plugin file")
-    if existed:
-        backup.mkdir(parents=True)
-        for f in existed: shutil.copy2(dest/f,backup/f)
-        print("Backup:",backup)
-    for f in FILES:
-        with tempfile.TemporaryDirectory(dir=dest) as tmp:
-            staging=Path(tmp)/f;shutil.copy2(source/f,staging);staging.replace(dest/f)
-    print("Installed. Reload Obsidian and enable DevForge Graph in Community Plugins.")
-if __name__=="__main__":
-    try: main()
-    except (OSError,ValueError,EOFError) as e:
-        print("Installation stopped:", e,file=sys.stderr);sys.exit(1)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--vault", help="Pfad eines bestehenden Vaults")
+    parser.add_argument("--yes", action="store_true", help="Installation ohne Rueckfrage bei eindeutigem Vault")
+    parser.add_argument("--dry-run", action="store_true", help="Nur Ziel anzeigen, nichts installieren")
+    args = parser.parse_args()
+    payload = load_payload(BASE)
+    vault = choose_vault(args.vault, yes=args.yes)
+    print("Vault:", vault)
+    print("Installationsziel:", vault / ".obsidian" / "plugins" / PLUGIN)
+    if args.dry_run:
+        print("Vorschau: keine Dateien geaendert.")
+        return 0
+    if not args.yes and input("DevForge Graph in DIESEN Vault installieren? [j/N] ").strip().lower() not in ("j", "ja", "y", "yes"):
+        print("Abgebrochen. Keine Dateien geaendert.")
+        return 0
+    dest = install_plugin(vault, payload)
+    print("ERFOLG: Alle Plugin-Dateien installiert und geprueft:", dest)
+    print("1. Obsidian komplett schliessen und denselben Vault erneut oeffnen.")
+    print("2. Einstellungen -> Externe Erweiterungen -> Installierte Erweiterungen.")
+    print("3. DevForge Graph aktivieren (NICHT im Online-Katalog suchen).")
+    print("4. Links auf das Amboss-Symbol klicken oder Strg+P -> DevForge Graph: Open graph.")
+    print("Obsidian-Sicherheitseinstellungen und andere Plugins wurden nicht veraendert.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, EOFError) as error:
+        print("Installation gestoppt:", error, file=sys.stderr)
+        sys.exit(1)

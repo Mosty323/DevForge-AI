@@ -9,28 +9,36 @@ function disposeObject(obj){
   obj.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){const m=Array.isArray(o.material)?o.material:[o.material];for(const x of m)x.dispose();}if(o.isInstancedMesh)o.dispose();});
 }
 function forgeAnvil(){
-  // Original asymmetric horn, chamfered face and broad stepped base. No external artwork.
-  const shape=new THREE.Shape();
-  [[-18,8],[-13,11],[7,11],[8,8],[21,7],[17,3],[9,1],[6,-4],[9,-7],[12,-8],[12,-11],[-12,-11],[-12,-8],[-7,-6],[-5,-2],[-8,2],[-16,4]].forEach(([x,y],i)=>i?shape.lineTo(x,y):shape.moveTo(x,y));
-  shape.closePath();
-  const geo=new THREE.ExtrudeGeometry(shape,{depth:10,bevelEnabled:true,bevelSize:.75,bevelThickness:.7,bevelSegments:1,steps:1});
-  geo.translate(0,0,-5);
-  const anvil=new THREE.Mesh(geo,[new THREE.MeshStandardMaterial({color:0x737780,metalness:.28,roughness:.48}),new THREE.MeshStandardMaterial({color:0x51555d,metalness:.36,roughness:.52})]);
-  const group=new THREE.Group();group.add(anvil);anvil.rotation.y=-.25;
-  const face=new THREE.Mesh(new THREE.BoxGeometry(22,.7,10.4),new THREE.MeshStandardMaterial({color:0xb1b5b9,metalness:.43,roughness:.32}));
-  face.position.set(-2.2,11.55,0);face.rotation.y=-.25;group.add(face);
-  const base=new THREE.Mesh(new THREE.CylinderGeometry(21,23,3.8,12),new THREE.MeshStandardMaterial({color:0x272b30,metalness:.25,roughness:.85}));base.position.y=-13.6;group.add(base);
-  const ring=new THREE.Mesh(new THREE.TorusGeometry(21.3,.28,5,48),new THREE.MeshBasicMaterial({color:0xe89349}));ring.rotation.x=Math.PI/2;ring.position.y=-12;group.add(ring);
-  const floor=new THREE.GridHelper(180,18,0x68462c,0x333139);floor.position.y=-16.1;floor.material.transparent=true;floor.material.opacity=.29;group.add(floor);
-  return group;
+  // Original stellar silhouette: stepped heel, narrow waist, long rising horn.
+  const outline=[[-27,15],[-21,18],[9,18],[10,13],[37,13],[30,7],[15,3],[8,-1],[6,-10],[12,-17],[19,-19],[19,-24],[-22,-24],[-22,-19],[-14,-16],[-8,-8],[-11,1],[-22,6],[-27,8]];
+  const group=new THREE.Group(),stars=[],segments=[];
+  let seed=8731;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  const inside=(x,y)=>{let hit=false;for(let i=0,j=outline.length-1;i<outline.length;j=i++){const a=outline[i],b=outline[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;};
+  const put=(x,y,z,bright=false)=>stars.push({position:[x,y+3,z],color:bright?'#e7f8ff':rand()>.42?'#89bfff':'#c6a4ff'});
+  for(const z of [-5,5])for(let i=0;i<outline.length;i++){
+    const a=outline[i],b=outline[(i+1)%outline.length],steps=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/1.5);
+    for(let k=0;k<steps;k++)put(a[0]+(b[0]-a[0])*k/steps,a[1]+(b[1]-a[1])*k/steps,z,true);
+    segments.push(a[0],a[1]+3,z,b[0],b[1]+3,z);
+    if(z===5)segments.push(a[0],a[1]+3,-5,a[0],a[1]+3,5);
+  }
+  for(let i=0;i<1900;i++){const x=-27+rand()*64,y=-24+rand()*42;if(inside(x,y))put(x,y,(rand()-.5)*10);}
+  group.add(makeGlow(stars,.66,1.05));
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(segments,3));
+  group.add(new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color:0x9fcaff,transparent:true,opacity:.22,blending:THREE.AdditiveBlending,depthWrite:false})));
+  group.rotation.y=-.12;return group;
 }
-function makeGlow(nodes){
+function starField(){
+  const nodes=[];let seed=87;const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+  for(let i=0;i<1450;i++){const theta=rnd()*Math.PI*2,z=rnd()*2-1,r=430+rnd()*280,a=Math.sqrt(1-z*z);nodes.push({position:[r*a*Math.cos(theta),r*z,r*a*Math.sin(theta)],color:i%9===0?'#ada0e9':'#8aa8d1'});}
+  return makeGlow(nodes,.55,.42);
+}
+function makeGlow(nodes,strength=.86,scale=1){
   const pos=new Float32Array(nodes.length*3),rgb=new Float32Array(nodes.length*3);
   nodes.forEach((n,i)=>{pos.set(n.position,i*3);color.set(n.color);rgb.set([color.r,color.g,color.b],i*3)});
   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('tint',new THREE.BufferAttribute(rgb,3));
-  const mat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{pixel:{value:1}},
-    vertexShader:'attribute vec3 tint; varying vec3 vTint; uniform float pixel; void main(){vTint=tint;vec4 p=modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*p;gl_PointSize=clamp(1700.0/max(10.0,-p.z)*pixel,7.0,28.0);}',
-    fragmentShader:'varying vec3 vTint;void main(){float d=length(gl_PointCoord-vec2(.5));float a=pow(max(0.0,1.0-d*2.0),2.3)*.52;gl_FragColor=vec4(vTint,a);}'});
+  const mat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{pixel:{value:1},strength:{value:strength},size:{value:scale}},
+    vertexShader:'attribute vec3 tint; varying vec3 vTint; uniform float pixel; uniform float size; void main(){vTint=tint;vec4 p=modelViewMatrix*vec4(position,1.0);gl_Position=projectionMatrix*p;gl_PointSize=clamp(2100.0/max(10.0,-p.z)*pixel*size,2.0,36.0*size);}',
+    fragmentShader:'varying vec3 vTint;uniform float strength;void main(){float d=length(gl_PointCoord-vec2(.5))*2.0;if(d>1.0)discard;float halo=pow(1.0-d,3.0)*.48;float core=exp(-d*d*85.0);gl_FragColor=vec4(mix(vTint,vec3(1.0),core*.7),(halo+core)*strength);}'});
   return new THREE.Points(geo,mat);
 }
 export class ForgeEngine{
@@ -38,16 +46,16 @@ export class ForgeEngine{
     this.host=host;this.onOpen=onOpen;this.onHover=onHover;this.quality=quality;this.visible=true;this.orbit=false;this.frame=0;this.closed=false;this.graph=null;this.hoverIndex=-1;
     this.win=host.ownerDocument.defaultView;
     this.scene=new THREE.Scene();
-    this.camera=new THREE.PerspectiveCamera(42,1,.1,1800);this.camera.position.set(123,103,156);
+    this.camera=new THREE.PerspectiveCamera(42,1,.1,1800);this.camera.position.set(26,42,210);
     this.renderer=new THREE.WebGLRenderer({alpha:true,antialias:QUALITY[quality].antialias,powerPreference:'default'});
     this.renderer.setClearColor(0x000000,0);this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.18;
-    this.canvas=this.renderer.domElement;this.canvas.className='ef-canvas';this.canvas.setAttribute('aria-label','3D vault graph. Drag to rotate; scroll to zoom; click ore to open note.');host.appendChild(this.canvas);
+    this.canvas=this.renderer.domElement;this.canvas.className='ef-canvas';this.canvas.setAttribute('aria-label','3D vault graph. Drag to rotate; scroll to zoom; click a star to open its note.');host.appendChild(this.canvas);
     this.controls=new OrbitControls(this.camera,this.canvas);this.controls.enableDamping=false;this.controls.enablePan=true;this.controls.minDistance=22;this.controls.maxDistance=700;this.controls.target.set(0,0,0);this.controls.autoRotateSpeed=.35;this.controls.update();
     this.scene.add(new THREE.HemisphereLight(0xffe6cc,0x2d3747,2.1));
     const key=new THREE.DirectionalLight(0xffbf81,3.1);key.position.set(35,65,35);this.scene.add(key);
     const rim=new THREE.DirectionalLight(0x9dbaff,1.65);rim.position.set(-45,20,-40);this.scene.add(rim);
     const fill=new THREE.DirectionalLight(0xceb49f,.65);fill.position.set(45,10,75);this.scene.add(fill);
-    this.anvil=forgeAnvil();this.scene.add(this.anvil);
+    this.anvil=forgeAnvil();this.scene.add(this.anvil);this.scene.add(starField());
     this.content=new THREE.Group();this.scene.add(this.content);
     this.labelLayer=host.ownerDocument.createElement('div');this.labelLayer.className='ef-labels';host.appendChild(this.labelLayer);
     this.tooltip=host.ownerDocument.createElement('div');this.tooltip.className='ef-tooltip';this.tooltip.hidden=true;host.appendChild(this.tooltip);
@@ -69,16 +77,16 @@ export class ForgeEngine{
   resize(){if(this.closed)return;const w=Math.max(1,this.host.clientWidth),h=Math.max(1,this.host.clientHeight);this.renderer.setPixelRatio(Math.min(this.win.devicePixelRatio||1,QUALITY[this.quality].pixelRatio));this.renderer.setSize(w,h,false);this.camera.aspect=w/h;this.camera.updateProjectionMatrix();if(this.glow)this.glow.material.uniforms.pixel.value=this.renderer.getPixelRatio();this.requestRender();}
   requestRender(){if(this.closed||!this.visible||this.host.ownerDocument.hidden||this.frame)return;this.frame=this.win.requestAnimationFrame(()=>{this.frame=0;if(!this.visible||this.closed||this.host.ownerDocument.hidden)return;this.controls.update();this.renderer.render(this.scene,this.camera);this.updateLabels();if(this.orbit)this.requestRender();});}
   setOrbit(enabled){this.orbit=!!enabled&&!this.motion.matches;this.controls.autoRotate=this.orbit;this.requestRender();return this.orbit;}
-  reset(){const r=(this.radius||85)*Math.max(1,1/Math.max(.5,this.camera.aspect));this.controls.target.set(0,0,0);this.camera.position.set(r*1.35,r*1.05,r*1.57);this.controls.maxDistance=Math.max(500,r*6);this.controls.update();this.requestRender();}
+  reset(){const r=(this.radius||85)*Math.max(1,1/Math.max(.5,this.camera.aspect));this.controls.target.set(0,0,0);this.camera.position.set(r*.23,r*.36,r*2.15);this.controls.maxDistance=Math.max(500,r*6);this.controls.update();this.requestRender();}
   setQuality(quality){this.quality=quality;this.resize();}
   setGraph(graph,fit=false){
     this.graph=graph;this.hideHover();disposeObject(this.content);this.content.clear();this.mesh=null;this.glow=null;this.labelLayer.replaceChildren();this.labels=[];
     const {clusters,maxRadius}=layoutGraph(graph);this.radius=maxRadius;
     if(graph.nodes.length){
-      const geo=new THREE.IcosahedronGeometry(1,0);const mat=new THREE.MeshStandardMaterial({roughness:.47,metalness:.35,emissive:0x252229,emissiveIntensity:.23,flatShading:true});
-      const mesh=new THREE.InstancedMesh(geo,mat,graph.nodes.length);mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);graph.nodes.forEach((n,i)=>{dummy.position.set(...n.position);dummy.scale.set(n.scale*1.18,n.scale*1.55,n.scale*1.05);dummy.rotation.set(i*.29,i*.71,i*.33);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,color.set(n.color))});mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();this.mesh=mesh;this.content.add(mesh);
-      if(QUALITY[this.quality].glow){this.glow=makeGlow(graph.nodes);this.glow.material.uniforms.pixel.value=this.renderer.getPixelRatio();this.content.add(this.glow);}
-      if(graph.links.length){const positions=new Float32Array(graph.links.length*6),colors=new Float32Array(graph.links.length*6);graph.links.forEach(([a,b],i)=>{const u=graph.nodes[a],v=graph.nodes[b];positions.set([...u.position,...v.position],i*6);color.set(u.color);colors.set([color.r,color.g,color.b],i*6);color.set(v.color);colors.set([color.r,color.g,color.b],i*6+3);});const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.BufferAttribute(positions,3));lg.setAttribute('color',new THREE.BufferAttribute(colors,3));this.content.add(new THREE.LineSegments(lg,new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:Math.max(.075,Math.min(.24,65/Math.max(1,graph.links.length))),depthWrite:false}))); }
+      const geo=new THREE.IcosahedronGeometry(1,0);const mat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.02,depthWrite:false});
+      const mesh=new THREE.InstancedMesh(geo,mat,graph.nodes.length);mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);graph.nodes.forEach((n,i)=>{dummy.position.set(...n.position);dummy.scale.setScalar(n.scale*1.35);dummy.rotation.set(i*.29,i*.71,i*.33);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,color.set(n.color))});mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();this.mesh=mesh;this.content.add(mesh);
+      {this.glow=makeGlow(graph.nodes,1.0,1.18);this.glow.material.uniforms.pixel.value=this.renderer.getPixelRatio();this.content.add(this.glow);}
+      if(graph.links.length){const positions=new Float32Array(graph.links.length*6),colors=new Float32Array(graph.links.length*6);graph.links.forEach(([a,b],i)=>{const u=graph.nodes[a],v=graph.nodes[b];positions.set([...u.position,...v.position],i*6);color.set(u.color);colors.set([color.r,color.g,color.b],i*6);color.set(v.color);colors.set([color.r,color.g,color.b],i*6+3);});const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.BufferAttribute(positions,3));lg.setAttribute('color',new THREE.BufferAttribute(colors,3));this.content.add(new THREE.LineSegments(lg,new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:Math.max(.025,Math.min(.15,28/Math.max(1,graph.links.length))),depthWrite:false}))); }
       for(const c of clusters.slice(0,16)){const btn=this.host.ownerDocument.createElement('button');btn.className='ef-cluster-label';btn.textContent=c.name+' · '+c.count;btn.style.setProperty('--ore',c.color);btn.addEventListener('click',()=>{this.controls.target.set(...c.center);const distance=Math.max(24,c.spread*3.4);this.camera.position.set(c.center[0]+distance*.8,c.center[1]+distance*.65,c.center[2]+distance);this.controls.update();this.requestRender();});this.labelLayer.appendChild(btn);this.labels.push({el:btn,pos:new THREE.Vector3(c.center[0],c.center[1]+c.spread+3,c.center[2])});}
     }
     if(fit)this.reset();this.requestRender();

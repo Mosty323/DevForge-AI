@@ -17,7 +17,7 @@ class ForgeView extends ItemView {
   async onClose(){this.panel?.destroy();this.panel=null;}
 }
 export default class DevForgeGraph extends Plugin{
-  async onload(){addIcon('devforge-anvil','<path fill="currentColor" stroke="none" d="M5 8h46l5 8h39L79 33 60 39 52 54 65 72h13v17H19V72h14l10-17-10-15L10 32Z"/>');const data=await this.loadData();this.settings={quality:'balanced',motion:false,...data};this.registerView(VIEW,leaf=>new ForgeView(leaf,this));this.addRibbonIcon('devforge-anvil','Open DevForge Graph',()=>this.activate());this.addCommand({id:'open-devforge-graph',name:'Open graph',callback:()=>this.activate()});}
+  async onload(){addIcon('devforge-anvil','<path fill="currentColor" stroke="none" d="M5 8h46l5 8h39L79 33 60 39 52 54 65 72h13v17H19V72h14l10-17-10-15L10 32Z"/>');const data=await this.loadData();this.settings={quality:'balanced',motion:false,...data};this.registerView(VIEW,leaf=>new ForgeView(leaf,this));const ribbon=this.addRibbonIcon('devforge-anvil','Open DevForge Graph',()=>this.activate());ribbon.addClass('devforge-graph-ribbon');this.addCommand({id:'open-devforge-graph',name:'Open graph',callback:()=>this.activate()});}
   async activate(){let leaf=this.app.workspace.getLeavesOfType(VIEW)[0];if(!leaf){leaf=this.app.workspace.getLeaf('tab');await leaf.setViewState({type:VIEW,active:true});}await this.app.workspace.revealLeaf(leaf);}
   onunload(){for(const leaf of this.app.workspace.getLeavesOfType(VIEW)){leaf.detach();}}
 }

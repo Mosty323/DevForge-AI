@@ -4,7 +4,7 @@ export const QUALITY = {
   balanced: { maxNodes:3000, maxLinks:8500, pixelRatio:1.35, glow:true, antialias:false },
   high: { maxNodes:6000, maxLinks:16000, pixelRatio:1.75, glow:true, antialias:true }
 };
-export const PALETTE = ['#e9a15d','#67b8b2','#8a78d4','#c8ae69','#d57765','#8ca8c6','#aab878','#bd75a7'];
+export const PALETTE = ['#8dbbff','#bb9aef','#78d6d3','#e6b7ed','#a9b5ed','#9cd9f1','#c4c6ff','#f0cba3'];
 export function hash(str) {
   let h=2166136261;
   for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)}
@@ -40,20 +40,18 @@ export function layoutGraph(graph){
   let maxRadius=45;
   const clusters=[];
   groups.forEach(([name,ids],gi)=>{
-    const ratio=groups.length>1?gi/groups.length:0;
-    const angle=ratio*Math.PI*2+Math.PI*.16;
-    const r=48+radiusBoost+(gi%3)*7;
-    const center=[Math.cos(angle)*r,(gi%3-1)*11,Math.sin(angle)*r];
-    const color=PALETTE[hash(name)%PALETTE.length];
-    const spread=Math.max(7,Math.cbrt(ids.length)*3.2);
+    const r=65+gi*9+radiusBoost;
+    const tilt=(gi%2===0?1:-1)*(.18+gi*.055),offset=gi*.83;
+    const project=(angle,radial,height)=>[Math.cos(angle)*radial,Math.sin(angle)*radial*Math.sin(tilt)+height,Math.sin(angle)*radial*Math.cos(tilt)];
+    const center=project(offset,r,0),color=PALETTE[hash(name)%PALETTE.length];
+    const spread=13;
     clusters.push({name,center,color,count:ids.length,spread});
     ids.sort((a,b)=>hash(graph.nodes[a].id)-hash(graph.nodes[b].id));
     ids.forEach((idx,j)=>{
-      const n=graph.nodes[idx], u=(j+.5)/ids.length, t=j*2.39996323+(hash(name)%100)/100;
-      const y=1-2*u, rr=Math.sqrt(Math.max(0,1-y*y));
-      const dist=spread*(.43+.57*Math.cbrt(u));
-      n.position=[center[0]+Math.cos(t)*rr*dist,center[1]+y*dist*.8,center[2]+Math.sin(t)*rr*dist];
-      n.color=color;n.scale=Math.min(2.2,.9+Math.log2(1+n.degree)*.25);
+      const n=graph.nodes[idx],h=hash(n.id),angle=offset+j*2.39996323;
+      const radial=r+((h%1000)/1000-.5)*13;
+      n.position=project(angle,radial,(((h>>>10)%1000)/1000-.5)*9);
+      n.color=color;n.scale=Math.min(1.8,.72+Math.log2(1+n.degree)*.18);
       maxRadius=Math.max(maxRadius,Math.hypot(...n.position)+5);
     });
   });
