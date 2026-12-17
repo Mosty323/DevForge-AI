@@ -1,0 +1,9 @@
+{
+  "id": "devforge-graph",
+  "name": "DevForge Graph",
+  "version": "1.1.0",
+  "minAppVersion": "1.6.0",
+  "description": "A stellar anvil and luminous constellations of your vault.",
+  "author": "Mosty323",
+  "isDesktopOnly": false
+}
