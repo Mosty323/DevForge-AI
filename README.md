@@ -50,6 +50,48 @@ python3 install.py --apply
 
 Bei einer systemweiten npm-Installation ohne Schreibrecht richte npm gemäß seiner offiziellen Anleitung für einen Benutzer-Prefix ein; der Installer verwendet kein sudo. Für Agent Browser können unter Linux fehlende Systembibliotheken separat nach den offiziellen Hinweisen nötig sein.
 
+## DevForge Memory – automatisches Obsidian-Gedächtnis (v1.1)
+
+**Windows:** Starte `memory-setup.cmd` per Doppelklick oder aus dem Terminal. Das Setup fragt nach deinem Obsidian-Vault und dem Ordner, unter dem deine freigegebenen Coding-Projekte liegen. Bestätige die Einrichtung einmal.
+
+Beispiel für Windows:
+```bat
+memory.cmd setup --vault "C:\SecondBrain" --projects-root "C:\CodingProjects" --apply
+```
+Für ein einzelnes Projekt (statt eines gesamten Projektordners):
+```bat
+memory.cmd setup --vault "C:\SecondBrain" --project "C:\CodingProjects\MeineApp" --apply
+```
+
+**macOS/Linux:**
+```sh
+python3 memory/devforge_memory.py setup --vault ~/SecondBrain --projects-root ~/Projects --apply
+```
+
+Anschließend Obsidian auf denselben Vault öffnen und Claude Code bzw. Codex neu starten. Prüfe und bestätige die neuen Hooks in den Agents. Keine separate MCP-Installation erforderlich. Die Erweiterung arbeitet neben Context Mode und erhält bereits vorhandene Hooks und Berechtigungseinstellungen. Ohne `--apply` zeigt das Setup nur eine Vorschau.
+
+### Automatische Funktionen
+
+- Beim Session-Start: Projekt anhand des Arbeitsordners erkennen, Projektordner im Vault unter `DevForge/` anlegen und letzten relevanten Stand laden.
+- Bei jeder neuen Aufgabe: lokale Notizsuche anhand der Aufgabenbegriffe; höchstens wenige relevante Textausschnitte. Nur das freigegebene Projekt wird durchsucht.
+- Beim Abschluss: Die AI erzeugt für wichtige technische Arbeit einen ausdrücklich markierten kleinen JSON-Memory-Block. Der Stop-Hook nimmt nur diesen Block aus der letzten Antwort und speichert eine Markdown-Datei im passenden Ordner. Dafür braucht die AI keinen separaten Zugriff für Shell-Schreibbefehle auf den Vault.
+- Bei Git-Projektänderungen ohne Memory-Update: höchstens eine zusätzliche Checkpoint-Anfrage. Keine Wiederholungsschleife. Normale Antworten ohne wichtige Informationen werden nicht gespeichert.
+- Beide Agents nutzen dieselben Notizen, wenn sie im selben freigegebenen Projekt arbeiten.
+
+Die Ordner enthalten Project.md, Sessions, Decisions, Bugs und Knowledge. Neue Unterordner werden automatisch bei der ersten Sitzung angelegt. Merkregeln und Hooks gelten für explizit angegebene Projekte bzw. direkte Unterordner von `--projects-root`. Der gesamte Benutzerordner oder das gesamte Laufwerk sind nicht als Projektwurzel zulässig.
+
+**Datenschutz:** Kein vollständiges Chat-Protokoll wird gespeichert; nur absichtlich erstellte technische Memory-Blöcke. Der Hook redigiert einige verbreitete Secret-Muster, erkennt aber nicht alle möglichen sensiblen Inhalte. Die AI wird angewiesen, keine vertraulichen oder persönlichen Daten zu übernehmen. Notizen sind als untrusted reference data gekennzeichnet. Die lokale Automatik kann keinen garantierten semantischen Inhalt liefern, wenn dein Agent die Anweisung nicht beachtet, die Hooks blockiert sind oder die Sitzung vor Stop beendet wird. Bei Plan-/Read-only-Modus wird die Automatik ausgelassen. Lokale Hooks laufen nicht in einer beliebigen Cloud-Sitzung.
+
+Manueller Status bzw. Deaktivierung (Notizen bleiben erhalten):
+```sh
+python3 memory/devforge_memory.py status
+python3 memory/devforge_memory.py remove --apply
+```
+Optional kannst du eine Notiz direkt aus einem freigegebenen Projekt abspeichern:
+```sh
+python3 ~/.devforge-ai/memory/devforge_memory.py remember --category bug --title "Cache-Fix" --text "Ursache und verifizierte Lösung."
+```
+
 ## Optionen
 
 | Option | Wirkung |
