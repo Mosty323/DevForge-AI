@@ -157,3 +157,7 @@ Context Mode entfernen (nur wenn du das ausdrücklich möchtest): `context-mode 
 - [Context Mode](https://github.com/mksglu/context-mode) (Elastic License 2.0)
 
 Die Programme und Original-Skills bleiben Eigentum ihrer jeweiligen Rechteinhaber und werden nicht als eigene Software ausgegeben. Der Installer bezieht sie direkt; die Original-Lizenzhinweise bleiben erhalten. Context Mode speichert indexierte Ergebnisse lokal; lies dessen Datenschutzdokumentation, speichere keine Geheimnisse in den Index und genehmige ausschließlich benötigte Berechtigungen.
+
+## DevForge Graph – Obsidian-Erweiterung
+
+Eigenständige interaktive 3D-Vaultansicht mit Amboss, Erzkristallen und drei Qualitätsmodi. [Quellcode und Anleitung](obsidian/devforge-graph/README.md) · [Fertige Windows-/manuelle Installations-ZIP](obsidian/devforge-graph/DevForge-Graph.zip).

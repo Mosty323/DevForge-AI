@@ -1,0 +1,9 @@
+{
+  "id": "devforge-graph",
+  "name": "DevForge Graph",
+  "version": "1.0.0",
+  "minAppVersion": "1.6.0",
+  "description": "A lightweight, interactive 3D forge of your vault: ore clusters, glowing links, and a central anvil.",
+  "author": "Mosty323",
+  "isDesktopOnly": false
+}
