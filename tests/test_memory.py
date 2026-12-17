@@ -69,6 +69,61 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("Verified cache fix.", notes[0].read_text())
         self.assertNotIn("Private chat", notes[0].read_text())
 
+    def test_utf8_hook_round_trip_with_windows_codepage(self):
+        # Raw UTF-8 bytes must not pass through Python's cp1252 stdin decoder.
+        project = self.root / "projects" / "Prüfung"
+        project.mkdir()
+        cfg = dict(self.cfg, projects=[str(project)])
+        m.atomic_json(m.config_path(), cfg)
+        env = dict(self.env, PYTHONIOENCODING="cp1252", PYTHONUTF8="0")
+        def send(payload):
+            result = subprocess.run([sys.executable, str(SCRIPT), "hook"],
+                input=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                capture_output=True, check=True, env=env)
+            self.assertNotIn(b"skipped", result.stderr)
+            return json.loads(result.stdout)
+        start = {"cwd": str(project), "session_id": "unicode", "hook_event_name": "SessionStart"}
+        self.assertIn("additionalContext", send(start)["hookSpecificOutput"])
+        record = {"category": "knowledge", "title": "Umlautprüfung", "text": "Größe, Grüße und Straße: Amboss 417."}
+        message = "```devforge-memory\n" + json.dumps(record, ensure_ascii=False) + "\n```"
+        self.assertEqual(send(dict(start, hook_event_name="Stop", last_assistant_message=message)), {})
+        notes = list(self.vault.rglob("Knowledge/*.md"))
+        self.assertEqual(len(notes), 1)
+        self.assertIn(record["text"], notes[0].read_text(encoding="utf-8"))
+        context = send(dict(start, hook_event_name="UserPromptSubmit", prompt="Umlautprüfung Grüße"))
+        self.assertIn(record["text"], context["hookSpecificOutput"]["additionalContext"])
+
+    def test_hook_accepts_utf8_bom_and_invalid_bytes_fail_open(self):
+        m.atomic_json(m.config_path(), self.cfg)
+        payload = json.dumps({"cwd": str(self.project), "session_id": "bom",
+                              "hook_event_name": "SessionStart"}).encode("utf-8")
+        proc = subprocess.run([sys.executable, str(SCRIPT), "hook"], input=b"\xef\xbb\xbf" + payload,
+                              capture_output=True, check=True, env=self.env)
+        self.assertIn("additionalContext", json.loads(proc.stdout)["hookSpecificOutput"])
+        proc = subprocess.run([sys.executable, str(SCRIPT), "hook"], input=b"\xff",
+                              capture_output=True, check=True, env=self.env)
+        self.assertEqual(json.loads(proc.stdout), {})
+        self.assertIn(b"UnicodeDecodeError", proc.stderr)
+        self.assertFalse(list(self.vault.rglob("Knowledge/*.md")))
+
+    def test_setup_reuses_saved_vault_and_scope_without_prompt(self):
+        m.atomic_json(m.config_path(), self.cfg)
+        with patch("sys.argv", [str(SCRIPT), "setup", "--apply", "--yes"]), patch(
+                "builtins.input", side_effect=AssertionError("Unexpected setup prompt")):
+            m.main()
+        cfg = m.configured()
+        self.assertEqual(cfg["vault"], str(self.vault))
+        self.assertEqual(cfg["projects"], [str(self.project)])
+        self.assertEqual(cfg["roots"], [])
+        self.assertTrue((m.runtime() / "devforge_memory.py").is_file())
+
+    def test_context_distinguishes_vault_from_working_project(self):
+        start = {"cwd": str(self.project), "session_id": "paths", "hook_event_name": "SessionStart"}
+        context = m.hook(start, self.cfg)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("Obsidian vault: " + str(self.vault), context)
+        self.assertIn("Approved working project: " + str(self.project), context)
+        self.assertIn("not another Obsidian vault", context)
+
     def test_setup_merge_hooks_and_remove(self):
         old = {"hooks": {"Stop": [{"hooks": [{"type":"command","command":"other-hook"}]}]},
                "permissions": {"deny": ["Bash(example)"]}}
