@@ -1,0 +1,2 @@
+# Code review
+Review against the requested behavior and actual diff. Prioritize correctness, data loss, authorization, error handling, concurrency, compatibility and regressions over style. Inspect surrounding call sites for high-risk changes. Report findings with severity, file/line, concrete failure scenario and actionable fix; do not invent issues. For reviews, lead with findings. Verify repairs with focused tests; identify gaps and distinguish observed defects from risks.

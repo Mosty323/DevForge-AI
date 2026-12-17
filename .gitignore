@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.devforge-work/
+.venv/
+node_modules/
+.env
+*.log

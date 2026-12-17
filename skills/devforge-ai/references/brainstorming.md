@@ -1,0 +1,2 @@
+# Brainstorming
+Clarify the user goal, success criteria, non-goals and hard constraints. Ask only questions that would materially change the solution. For reasonable defaults, state the assumption and proceed. When useful, compare two or three distinct approaches by complexity, maintainability, UX and risk. Recommend one with a short rationale. Convert it into testable acceptance criteria and an implementation sequence. Do not turn obvious small tasks into lengthy discovery sessions.
