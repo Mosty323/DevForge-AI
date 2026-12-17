@@ -99,7 +99,7 @@ python3 ~/.devforge-ai/memory/devforge_memory.py remember --category bug --title
 | Keine | Vorschau und Programmprüfung |
 | `--apply` | Installation nach Bestätigung |
 | `--agents codex` / `--agents claude-code` / `--agents both` | Zielwahl |
-| `--skills-only` | Nur Original-Skills und DevForge; keine Programme oder Hooks |
+| `--skills-only` | Original-Skills und DevForge inkl. globaler Codex-Anweisung (wenn ausgewählt); keine Programme oder Hooks |
 | `--doctor` | Programm- und Versionserhebung ohne Installation |
 | `--yes` | Nur DevForge-Bestätigung überspringen, nicht die Context-Mode-Freigaben |
 
@@ -108,6 +108,7 @@ python3 ~/.devforge-ai/memory/devforge_memory.py remember --category bug --title
 1. Prüft Git, Node, npm und die ausgewählten Agents.
 2. Lädt die festgelegten Repository-Revisionen in ein temporäres Verzeichnis.
 3. Kopiert die tatsächlichen Skill-Ordner in `~/.agents/skills` (Codex) und/oder `~/.claude/skills` (Claude Code). Abweichende bestehende Skills werden **nicht** überschrieben. Ein erneuter Lauf mit identischem Inhalt überspringt vorhandene Dateien.
+   Für Codex ergänzt der Installer die globale Anweisung `## DevForge AI defaults`, damit Codex den Skill bei passenden Aufgaben automatisch auswählt. Er respektiert `CODEX_HOME` (Standard: `~/.codex`), eine nicht leere `AGENTS.override.md` hat Vorrang vor `AGENTS.md`. Bestehende Anweisungen bleiben erhalten; ein bereits vorhandener Abschnitt wird nicht dupliziert. Die Vorschau zeigt den Zielpfad. Memory bleibt auf die im separaten Memory-Setup freigegebenen Projekte und den dort konfigurierten Vault beschränkt.
 4. Installiert `agent-browser@0.45.1` und `context-mode@2.2.21` über npm.
 5. Installiert den Testbrowser über die Agent-Browser-CLI.
 6. Zeigt den Plan von Context Mode, dann richtet das originale Setup nach deiner Freigabe MCP, Skills und Hooks ein. Seine Doctor-Prüfung kontrolliert das Ergebnis.
@@ -118,7 +119,7 @@ Falls Blender nicht auf PATH liegt, setze die Umgebungsvariable `BLENDER_EXE` au
 
 ## Benutzung
 
-Nach Installation die Agents neu öffnen und beim Start erforderliche Plugin-Freigaben überprüfen. Beispiele:
+Nach Installation die Agents neu öffnen und beim Start erforderliche Plugin-Freigaben überprüfen. Codex erhält die DevForge-Standardanweisungen automatisch für neue Sitzungen; Claude Code nutzt die normalen Skill-Beschreibungen. Die tatsächliche Auswahl bleibt abhängig von Aufgabe, Agent und anderen Anweisungen. Eine globale Anweisung allein installiert oder aktiviert keine MCP-Tools. Beispiele:
 
 ```text
 Nutze devforge-ai, erstelle ein Game Asset in Blender und prüfe den GLB-Export.
@@ -130,7 +131,7 @@ Für genaue Überprüfung:
 context-mode doctor --agents codex,claude-code
 agent-browser --version
 ```
-In Codex zusätzlich `codex mcp list`; im Agenten Context Mode Doctor/Stats benutzen. Ob Hooks aktiviert sind, hängt von der jeweiligen Agent-Freigabe ab. DevForge verwendet nur tatsächlich verfügbare MCP-Tools und hat ansonsten einen eingebauten Context-Saver.
+In Codex zusätzlich `codex mcp list`; mit `codex debug prompt-input "Check DevForge AI defaults"` lässt sich bei unterstützter CLI-Version prüfen, ob der Abschnitt in einer neuen Sitzung geladen wird. Im Agenten Context Mode Doctor/Stats benutzen. Ob Hooks aktiviert sind, hängt von der jeweiligen Agent-Freigabe ab. DevForge verwendet nur tatsächlich verfügbare MCP-Tools und hat ansonsten einen eingebauten Context-Saver.
 
 ## Plugin-Manifeste
 
@@ -142,7 +143,7 @@ In Codex zusätzlich `codex mcp list`; im Agenten Context Mode Doctor/Stats benu
 python -m unittest discover -s tests -v
 ```
 
-Falls ein Schritt fehlschlägt, zeigt der Installer den Fehler und stoppt; bereits vollständig installierte Schritte können bestehen bleiben. Ein abweichender vorhandener Skill wird niemals automatisch gelöscht. Sichere oder verschiebe ihn manuell, wenn du ihn ersetzen möchtest. Der Workflow ist auf Windows, macOS und Linux ausgelegt; das Betriebssystem und deine Agent-Version beeinflussen die Einrichtung. Vier Unit-Tests, der Download aller sechs gepinnten Quellen und das Installieren von 50 Skills in zwei temporäre Zielordner waren erfolgreich. Beide npm-Tools starteten mit den vorgesehenen Versionen. Context Mode beantwortete einen echten MCP-Handshake und stellte neun Tools bereit. Eine vollständige Windows-/macOS-Installation und Blender-5.2/5.3-Szenenprüfung wurden noch nicht durchgeführt; Hooks müssen auf deinem Rechner bestätigt werden.
+Falls ein Schritt fehlschlägt, zeigt der Installer den Fehler und stoppt; bereits vollständig installierte Schritte können bestehen bleiben. Ein abweichender vorhandener Skill wird niemals automatisch gelöscht. Sichere oder verschiebe ihn manuell, wenn du ihn ersetzen möchtest. Der Workflow ist auf Windows, macOS und Linux ausgelegt; das Betriebssystem und deine Agent-Version beeinflussen die Einrichtung. Die ursprünglichen vier Installer-Unit-Tests, der Download aller sechs gepinnten Quellen und das Installieren von 50 Skills in zwei temporäre Zielordner waren erfolgreich. Beide npm-Tools starteten mit den vorgesehenen Versionen. Context Mode beantwortete einen echten MCP-Handshake und stellte neun Tools bereit. Eine vollständige Windows-/macOS-Installation und Blender-5.2/5.3-Szenenprüfung wurden noch nicht durchgeführt; Hooks müssen auf deinem Rechner bestätigt werden.
 
 Context Mode entfernen (nur wenn du das ausdrücklich möchtest): `context-mode setup --remove --agents codex,claude-code`, anschließend optional `npm uninstall -g context-mode`. Agent Browser kann unabhängig via npm entfernt werden. Entferne Skill-Ordner nur nach eigener Prüfung; der Installer löscht keine vorhandenen Skills zur Deinstallation.
 
