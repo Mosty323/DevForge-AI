@@ -32,15 +32,21 @@ export function collectGraph(files, resolved, options={}){
   }
   return {nodes,links,total:files.length,matched:matches.length,limited:matches.length>nodes.length,linksLimited:links.length===q.maxLinks};
 }
+export function frameGraph(radius,aspect=1){
+  const vertical=21*Math.PI/180;
+  const horizontal=Math.atan(Math.tan(vertical)*Math.max(.1,aspect));
+  const distance=Math.max(45,radius)*1.12/Math.sin(Math.min(vertical,horizontal));
+  return {distance,far:Math.max(1800,distance+radius*3),maxDistance:distance*4};
+}
 export function layoutGraph(graph){
   const buckets=new Map();
   for(let i=0;i<graph.nodes.length;i++){const f=graph.nodes[i].folder;if(!buckets.has(f))buckets.set(f,[]);buckets.get(f).push(i);}
   const groups=[...buckets.entries()].sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0]));
-  const radiusBoost=Math.max(0,Math.sqrt(groups.length)-2)*13;
+  const radiusBoost=Math.min(52,Math.max(0,Math.sqrt(groups.length)-2)*13);
   let maxRadius=45;
   const clusters=[];
   groups.forEach(([name,ids],gi)=>{
-    const r=65+gi*9+radiusBoost;
+    const r=65+Math.min(85,groups.length*9)*gi/Math.max(1,groups.length-1)+radiusBoost;
     const tilt=(gi%2===0?1:-1)*(.18+gi*.055),offset=gi*.83;
     const project=(angle,radial,height)=>[Math.cos(angle)*radial,Math.sin(angle)*radial*Math.sin(tilt)+height,Math.sin(angle)*radial*Math.cos(tilt)];
     const center=project(offset,r,0),color=PALETTE[hash(name)%PALETTE.length];

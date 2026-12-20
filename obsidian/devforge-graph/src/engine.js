@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {QUALITY,layoutGraph} from './graph.js';
+import {QUALITY,layoutGraph,frameGraph} from './graph.js';
 
 const vproject=new THREE.Vector3();
 const dummy=new THREE.Object3D();
@@ -77,7 +77,7 @@ export class ForgeEngine{
   resize(){if(this.closed)return;const w=Math.max(1,this.host.clientWidth),h=Math.max(1,this.host.clientHeight);this.renderer.setPixelRatio(Math.min(this.win.devicePixelRatio||1,QUALITY[this.quality].pixelRatio));this.renderer.setSize(w,h,false);this.camera.aspect=w/h;this.camera.updateProjectionMatrix();if(this.glow)this.glow.material.uniforms.pixel.value=this.renderer.getPixelRatio();this.requestRender();}
   requestRender(){if(this.closed||!this.visible||this.host.ownerDocument.hidden||this.frame)return;this.frame=this.win.requestAnimationFrame(()=>{this.frame=0;if(!this.visible||this.closed||this.host.ownerDocument.hidden)return;this.controls.update();this.renderer.render(this.scene,this.camera);this.updateLabels();if(this.orbit)this.requestRender();});}
   setOrbit(enabled){this.orbit=!!enabled&&!this.motion.matches;this.controls.autoRotate=this.orbit;this.requestRender();return this.orbit;}
-  reset(){const r=(this.radius||85)*Math.max(1,1/Math.max(.5,this.camera.aspect));this.controls.target.set(0,0,0);this.camera.position.set(r*.23,r*.36,r*2.15);this.controls.maxDistance=Math.max(500,r*6);this.controls.update();this.requestRender();}
+  reset(){const frame=frameGraph(this.radius||85,this.camera.aspect);this.controls.target.set(0,0,0);const direction=new THREE.Vector3(.1,.16,1).normalize();this.camera.position.copy(direction.multiplyScalar(frame.distance));this.camera.far=frame.far;this.camera.updateProjectionMatrix();this.controls.maxDistance=frame.maxDistance;this.controls.update();this.requestRender();}
   setQuality(quality){this.quality=quality;this.resize();}
   setGraph(graph,fit=false){
     this.graph=graph;this.hideHover();disposeObject(this.content);this.content.clear();this.mesh=null;this.glow=null;this.labelLayer.replaceChildren();this.labels=[];
