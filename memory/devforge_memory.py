@@ -228,16 +228,29 @@ def state_file(session, project):
 def snapshot(project):
     """Fingerprint Git status and changed-file metadata, not content or raw diffs."""
     try:
-        r = subprocess.run(["git", "-C", str(project), "status", "--porcelain=v1", "-z", "--untracked-files=normal"],
+        repo = subprocess.run(["git", "-C", str(project), "rev-parse", "--show-toplevel"],
+                              capture_output=True, timeout=3, check=True)
+        root = normalize(os.fsdecode(repo.stdout).rstrip("\r\n"))
+        if not under(project, root):
+            return None
+        scope = project.relative_to(root).as_posix()
+        r = subprocess.run(["git", "--literal-pathspecs", "-C", str(root), "status", "--porcelain=v1", "-z",
+                            "--untracked-files=all", "--", scope],
                            capture_output=True, timeout=4, check=True)
         if len(r.stdout) > 250_000:
             return None
         h = hashlib.sha256(r.stdout)
         entries = r.stdout.decode("utf-8", "surrogateescape").split("\0")
-        for entry in entries[:500]:
+        index = 0
+        while index < len(entries):
+            entry = entries[index]
+            index += 1
             if len(entry) < 4:
                 continue
-            candidate = project / entry[3:]
+            # With porcelain -z a rename/copy has a second, unprefixed source path.
+            if "R" in entry[:2] or "C" in entry[:2]:
+                index += 1
+            candidate = root / entry[3:]
             if not under(candidate.resolve(), project) or candidate.is_symlink():
                 continue
             try:
