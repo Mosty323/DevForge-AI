@@ -152,6 +152,34 @@ class MemoryTests(unittest.TestCase):
         expected = str(notes[0]).encode("cp1252", errors="backslashreplace")
         self.assertIn(expected, result.stdout)
 
+    def test_snapshot_detects_edits_inside_untracked_directories(self):
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        folder = self.project / "new-folder"
+        folder.mkdir()
+        file = folder / "note.txt"
+        file.write_text("one")
+        before = m.snapshot(self.project)
+        file.write_text("two")
+        stat = file.stat()
+        os.utime(file, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1000000000))
+        after = m.snapshot(self.project)
+        self.assertIsNotNone(before)
+        self.assertNotEqual(before, after)
+
+    def test_snapshot_scopes_and_tracks_nested_project(self):
+        repo = self.project.parent
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        file = self.project / "note.txt"
+        file.write_text("one")
+        before = m.snapshot(self.project)
+        file.write_text("two")
+        stat = file.stat()
+        os.utime(file, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1000000000))
+        after = m.snapshot(self.project)
+        self.assertNotEqual(before, after)
+        (repo / "outside.txt").write_text("Unrelated project")
+        self.assertEqual(after, m.snapshot(self.project))
+
     def test_setup_merge_hooks_and_remove(self):
         old = {"hooks": {"Stop": [{"hooks": [{"type":"command","command":"other-hook"}]}]},
                "permissions": {"deny": ["Bash(example)"]}}
