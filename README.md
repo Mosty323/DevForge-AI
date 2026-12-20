@@ -175,3 +175,7 @@ Context Mode entfernen (nur wenn du das ausdrücklich möchtest): `context-mode 
 - [Context Mode](https://github.com/mksglu/context-mode) (Elastic License 2.0)
 
 Die Programme und Original-Skills bleiben Eigentum ihrer jeweiligen Rechteinhaber und werden nicht als eigene Software ausgegeben. Der Installer bezieht sie direkt; die Original-Lizenzhinweise bleiben erhalten. Context Mode speichert indexierte Ergebnisse lokal; lies dessen Datenschutzdokumentation, speichere keine Geheimnisse in den Index und genehmige ausschließlich benötigte Berechtigungen.
+
+### Manuelles remember unter Windows
+
+Text aus einer Pipe wird als UTF-8 gelesen. Das Programm, das die Pipe erzeugt, muss deshalb UTF-8 ausgeben; bereits vom Sender falsch kodierter Text wird nicht automatisch repariert. Der gespeicherte Notizinhalt bleibt Unicode. Bei Zeichen im Speicherpfad, die die Konsole nicht darstellen kann, zeigt remember diese Zeichen als Unicode-Escapes an. Die erfolgreiche Speicherung wird dadurch nicht mehr faelschlich als Fehler gemeldet. Diese Korrektur macht wiederholte remember-Aufrufe nicht idempotent: Ein erneuter Aufruf kann weiterhin eine weitere Notiz erzeugen.
