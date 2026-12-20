@@ -124,6 +124,34 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("Approved working project: " + str(self.project), context)
         self.assertIn("not another Obsidian vault", context)
 
+    def test_remember_pipe_preserves_utf8_under_cp1252(self):
+        m.atomic_json(m.config_path(), self.cfg)
+        text = "Größe, Grüße, Straße: äöü ÄÖÜ ß"
+        result = subprocess.run([sys.executable, str(SCRIPT), "remember", "--category", "knowledge",
+                                 "--title", "Pipe test"], input=text.encode("utf-8"),
+                                capture_output=True, env=dict(self.env, PYTHONIOENCODING="cp1252", PYTHONUTF8="0"),
+                                cwd=self.project)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        notes = list(self.vault.rglob("Knowledge/*.md"))
+        self.assertEqual(len(notes), 1)
+        self.assertIn(text, notes[0].read_text(encoding="utf-8"))
+        self.assertNotIn("GrÃ", notes[0].read_text(encoding="utf-8"))
+
+    def test_remember_nonrepresentable_path_reports_success_after_save(self):
+        vault = self.root / "Gedächtnis-工具-🛠"
+        vault.mkdir()
+        m.atomic_json(m.config_path(), dict(self.cfg, vault=str(vault)))
+        result = subprocess.run([sys.executable, str(SCRIPT), "remember", "--category", "knowledge",
+                                 "--title", "Path test", "--text", "Saved once."], capture_output=True,
+                                env=dict(self.env, PYTHONIOENCODING="cp1252", PYTHONUTF8="0"), cwd=self.project)
+        notes = list(vault.rglob("Knowledge/*.md"))
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        # Escaped output is lossless and encodable even in a legacy console.
+        expected = str(notes[0]).encode("cp1252", errors="backslashreplace")
+        self.assertIn(expected, result.stdout)
+
     def test_setup_merge_hooks_and_remove(self):
         old = {"hooks": {"Stop": [{"hooks": [{"type":"command","command":"other-hook"}]}]},
                "permissions": {"deny": ["Bash(example)"]}}
