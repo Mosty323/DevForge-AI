@@ -43,6 +43,13 @@ def read_utf8_stdin(limit):
     return text
 
 
+def print_saved_path(path):
+    """A saved note must not look failed just because a console cannot print its path."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    printable = str(path).encode(encoding, errors="backslashreplace").decode(encoding)
+    print(printable)
+
+
 def clean_text(text, limit):
     return SECRET.sub("[redacted]", str(text))[:limit]
 
@@ -475,7 +482,7 @@ def main():
         project = project_for(Path.cwd(), cfg)
         if not project:
             raise ValueError("Current coding project has not been approved")
-        print(save_note(project_notes(project, cfg), args.category, args.title, args.text or read_utf8_stdin(4501)))
+        print_saved_path(save_note(project_notes(project, cfg), args.category, args.title, args.text if args.text is not None else read_utf8_stdin(4501)))
     else:
         try:
             data = json.loads(read_utf8_stdin(256000))
