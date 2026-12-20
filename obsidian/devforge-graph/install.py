@@ -123,22 +123,67 @@ def install_plugin(vault, payload):
         staging = Path(tmp)
         for name in FILES:
             (staging / name).write_bytes(payload[name])
-        for name in FILES:
-            (staging / name).replace(dest / name)
-    for name in FILES:
-        if (dest / name).read_bytes() != payload[name]:
-            raise OSError(f"Dateipruefung fehlgeschlagen: {dest / name}")
+        changed = []
+        try:
+            for name in FILES:
+                (staging / name).replace(dest / name)
+                changed.append(name)
+            for name in FILES:
+                if (dest / name).read_bytes() != payload[name]:
+                    raise OSError(f"Dateipruefung fehlgeschlagen: {dest / name}")
+        except Exception:
+            for name in reversed(changed):
+                if name in existing:
+                    restore = staging / ("restore-" + name)
+                    shutil.copy2(backup / name, restore)
+                    restore.replace(dest / name)
+                else:
+                    (dest / name).unlink(missing_ok=True)
+            raise
     return dest
 
 
+def check_installation(vault):
+    """Read-only package/config diagnostics; does not claim the plugin is running."""
+    config = vault / ".obsidian"
+    dest = config / "plugins" / PLUGIN
+    print("Pruefung des installierten Plugins:", dest)
+    missing = [name for name in ("main.js", "manifest.json", "styles.css") if not (dest / name).is_file()]
+    if missing:
+        print("FEHLT:", ", ".join(missing))
+        print("Pruefe den Vault und ob ein weiterer devforge-graph-Ordner verschachtelt ist.")
+        return 1
+    manifest = json.loads((dest / "manifest.json").read_text(encoding="utf-8-sig"))
+    if not isinstance(manifest, dict) or manifest.get("id") != PLUGIN:
+        print("FEHLER: Manifest-ID passt nicht zum Plugin-Ordner.")
+        return 1
+    if not (dest / "main.js").stat().st_size:
+        print("FEHLER: main.js ist leer.")
+        return 1
+    print("Plugin-Dateien vorhanden. Version:", manifest.get("version", "unbekannt"))
+    enabled_path = config / "community-plugins.json"
+    enabled = json.loads(enabled_path.read_text(encoding="utf-8-sig")) if enabled_path.is_file() else []
+    if not isinstance(enabled, list):
+        raise ValueError("community-plugins.json enthaelt keine Plugin-Liste")
+    print("Aktivierung in Obsidian konfiguriert:", "ja" if PLUGIN in enabled else "nein")
+    print("Diese Dateipruefung bestaetigt keinen erfolgreichen Start in Obsidian.")
+    return 0
+
+
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vault", help="Pfad eines bestehenden Vaults")
     parser.add_argument("--yes", action="store_true", help="Installation ohne Rueckfrage bei eindeutigem Vault")
     parser.add_argument("--dry-run", action="store_true", help="Nur Ziel anzeigen, nichts installieren")
+    parser.add_argument("--check", action="store_true", help="Installierte Dateien und Aktivierung pruefen, nichts aendern")
     args = parser.parse_args()
-    payload = load_payload(BASE)
     vault = choose_vault(args.vault, yes=args.yes)
+    if args.check:
+        return check_installation(vault)
+    payload = load_payload(BASE)
     print("Vault:", vault)
     print("Installationsziel:", vault / ".obsidian" / "plugins" / PLUGIN)
     if args.dry_run:

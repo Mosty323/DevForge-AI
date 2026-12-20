@@ -63,3 +63,17 @@ Die Gestaltung ist eine eigenständige Umsetzung, inspiriert von der allgemeinen
 
 ## Version 1.1
 Rechts oben in der Graphansicht befindet sich der Button „Amboss zentrieren“. Das linke Obsidian-Ribbon-Icon bleibt ebenfalls erhalten. Die Sternenform ist eigenstaendig gestaltet. Die vier Graph-Tests und der Build wurden ausgefuehrt; eine visuelle Abnahme in nativem Obsidian steht aus.
+
+## Version 1.1.1: Installation pruefen
+
+Nach dem Entpacken kannst du mit folgendem Befehl vorhandene Plugin-Dateien und die konfigurierte Aktivierung pruefen, ohne etwas zu aendern:
+
+```bat
+install.cmd --check --vault "C:\Pfad\zum\Vault"
+```
+
+Die Pruefung erkennt fehlende Dateien, eine falsche Manifest-ID und eine leere main.js. Sie zeigt die Version und den Eintrag in community-plugins.json an. Sie bestaetigt nicht, dass die Erweiterung in Obsidian erfolgreich gestartet ist. Ein eingeschraenkter Modus oder ein Laufzeitfehler muss weiterhin in Obsidian untersucht werden.
+
+Bei einem abgebrochenen Update stellt der Installer bereits ersetzte Dateien aus dem Backup wieder her; bei einer fehlgeschlagenen Erstinstallation entfernt er die teilweise kopierten Dateien. Ist auch die Wiederherstellung durch das Betriebssystem blockiert, bleibt das Backup unter .obsidian/devforge-backups fuer eine manuelle Wiederherstellung erhalten. Obsidian vor Updates am besten vollstaendig schliessen.
+
+Die Kamera passt beim Zuruecksetzen den Abstand an Graphgroesse und Seitenverhaeltnis an. Viele Ordner werden innerhalb eines begrenzten Raums verteilt. Verifiziert: 11 Python-Installer-Tests, 5 Graph-Tests und erfolgreicher Build. Native Windows- und Obsidian-Pruefung bleiben offen.
