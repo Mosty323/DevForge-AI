@@ -69,6 +69,117 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("Verified cache fix.", notes[0].read_text())
         self.assertNotIn("Private chat", notes[0].read_text())
 
+    def test_utf8_hook_round_trip_with_windows_codepage(self):
+        # Raw UTF-8 bytes must not pass through Python's cp1252 stdin decoder.
+        project = self.root / "projects" / "Prüfung"
+        project.mkdir()
+        cfg = dict(self.cfg, projects=[str(project)])
+        m.atomic_json(m.config_path(), cfg)
+        env = dict(self.env, PYTHONIOENCODING="cp1252", PYTHONUTF8="0")
+        def send(payload):
+            result = subprocess.run([sys.executable, str(SCRIPT), "hook"],
+                input=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                capture_output=True, check=True, env=env)
+            self.assertNotIn(b"skipped", result.stderr)
+            return json.loads(result.stdout)
+        start = {"cwd": str(project), "session_id": "unicode", "hook_event_name": "SessionStart"}
+        self.assertIn("additionalContext", send(start)["hookSpecificOutput"])
+        record = {"category": "knowledge", "title": "Umlautprüfung", "text": "Größe, Grüße und Straße: Amboss 417."}
+        message = "```devforge-memory\n" + json.dumps(record, ensure_ascii=False) + "\n```"
+        self.assertEqual(send(dict(start, hook_event_name="Stop", last_assistant_message=message)), {})
+        notes = list(self.vault.rglob("Knowledge/*.md"))
+        self.assertEqual(len(notes), 1)
+        self.assertIn(record["text"], notes[0].read_text(encoding="utf-8"))
+        context = send(dict(start, hook_event_name="UserPromptSubmit", prompt="Umlautprüfung Grüße"))
+        self.assertIn(record["text"], context["hookSpecificOutput"]["additionalContext"])
+
+    def test_hook_accepts_utf8_bom_and_invalid_bytes_fail_open(self):
+        m.atomic_json(m.config_path(), self.cfg)
+        payload = json.dumps({"cwd": str(self.project), "session_id": "bom",
+                              "hook_event_name": "SessionStart"}).encode("utf-8")
+        proc = subprocess.run([sys.executable, str(SCRIPT), "hook"], input=b"\xef\xbb\xbf" + payload,
+                              capture_output=True, check=True, env=self.env)
+        self.assertIn("additionalContext", json.loads(proc.stdout)["hookSpecificOutput"])
+        proc = subprocess.run([sys.executable, str(SCRIPT), "hook"], input=b"\xff",
+                              capture_output=True, check=True, env=self.env)
+        self.assertEqual(json.loads(proc.stdout), {})
+        self.assertIn(b"UnicodeDecodeError", proc.stderr)
+        self.assertFalse(list(self.vault.rglob("Knowledge/*.md")))
+
+    def test_setup_reuses_saved_vault_and_scope_without_prompt(self):
+        m.atomic_json(m.config_path(), self.cfg)
+        with patch("sys.argv", [str(SCRIPT), "setup", "--apply", "--yes"]), patch(
+                "builtins.input", side_effect=AssertionError("Unexpected setup prompt")):
+            m.main()
+        cfg = m.configured()
+        self.assertEqual(cfg["vault"], str(self.vault))
+        self.assertEqual(cfg["projects"], [str(self.project)])
+        self.assertEqual(cfg["roots"], [])
+        self.assertTrue((m.runtime() / "devforge_memory.py").is_file())
+
+    def test_context_distinguishes_vault_from_working_project(self):
+        start = {"cwd": str(self.project), "session_id": "paths", "hook_event_name": "SessionStart"}
+        context = m.hook(start, self.cfg)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("Obsidian vault: " + str(self.vault), context)
+        self.assertIn("Approved working project: " + str(self.project), context)
+        self.assertIn("not another Obsidian vault", context)
+
+    def test_remember_pipe_preserves_utf8_under_cp1252(self):
+        m.atomic_json(m.config_path(), self.cfg)
+        text = "Größe, Grüße, Straße: äöü ÄÖÜ ß"
+        result = subprocess.run([sys.executable, str(SCRIPT), "remember", "--category", "knowledge",
+                                 "--title", "Pipe test"], input=text.encode("utf-8"),
+                                capture_output=True, env=dict(self.env, PYTHONIOENCODING="cp1252", PYTHONUTF8="0"),
+                                cwd=self.project)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        notes = list(self.vault.rglob("Knowledge/*.md"))
+        self.assertEqual(len(notes), 1)
+        self.assertIn(text, notes[0].read_text(encoding="utf-8"))
+        self.assertNotIn("GrÃ", notes[0].read_text(encoding="utf-8"))
+
+    def test_remember_nonrepresentable_path_reports_success_after_save(self):
+        vault = self.root / "Gedächtnis-工具-🛠"
+        vault.mkdir()
+        m.atomic_json(m.config_path(), dict(self.cfg, vault=str(vault)))
+        result = subprocess.run([sys.executable, str(SCRIPT), "remember", "--category", "knowledge",
+                                 "--title", "Path test", "--text", "Saved once."], capture_output=True,
+                                env=dict(self.env, PYTHONIOENCODING="cp1252", PYTHONUTF8="0"), cwd=self.project)
+        notes = list(vault.rglob("Knowledge/*.md"))
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        # Escaped output is lossless and encodable even in a legacy console.
+        expected = str(notes[0]).encode("cp1252", errors="backslashreplace")
+        self.assertIn(expected, result.stdout)
+
+    def test_snapshot_detects_edits_inside_untracked_directories(self):
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        folder = self.project / "new-folder"
+        folder.mkdir()
+        file = folder / "note.txt"
+        file.write_text("one")
+        before = m.snapshot(self.project)
+        file.write_text("two")
+        stat = file.stat()
+        os.utime(file, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1000000000))
+        after = m.snapshot(self.project)
+        self.assertIsNotNone(before)
+        self.assertNotEqual(before, after)
+
+    def test_snapshot_scopes_and_tracks_nested_project(self):
+        repo = self.project.parent
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        file = self.project / "note.txt"
+        file.write_text("one")
+        before = m.snapshot(self.project)
+        file.write_text("two")
+        stat = file.stat()
+        os.utime(file, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1000000000))
+        after = m.snapshot(self.project)
+        self.assertNotEqual(before, after)
+        (repo / "outside.txt").write_text("Unrelated project")
+        self.assertEqual(after, m.snapshot(self.project))
+
     def test_setup_merge_hooks_and_remove(self):
         old = {"hooks": {"Stop": [{"hooks": [{"type":"command","command":"other-hook"}]}]},
                "permissions": {"deny": ["Bash(example)"]}}

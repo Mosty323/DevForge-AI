@@ -70,6 +70,24 @@ python3 memory/devforge_memory.py setup --vault ~/SecondBrain --projects-root ~/
 
 Anschließend Obsidian auf denselben Vault öffnen und Claude Code bzw. Codex neu starten. Prüfe und bestätige die neuen Hooks in den Agents. Keine separate MCP-Installation erforderlich. Die Erweiterung arbeitet neben Context Mode und erhält bereits vorhandene Hooks und Berechtigungseinstellungen. Ohne `--apply` zeigt das Setup nur eine Vorschau.
 
+### Vault und Arbeitsprojekte unterscheiden
+
+Der **Vault** ist der zentrale Obsidian-Ordner, in dem deine Notizen gespeichert werden. Ein **Arbeitsprojekt** ist der Code-Ordner, aus dem Codex oder Claude Code arbeitet. Ein Name wie „Neuer Ordner“ bezeichnet dabei ein Arbeitsprojekt und keinen zusätzlichen Vault. Projektbereiche liegen als normale Unterordner unter `<Vault>/DevForge/<Projektname>-<Kennung>/`.
+
+Der Hook nennt dem Agenten den konfigurierten Vault, das freigegebene Arbeitsprojekt und dessen Notizablage ausdrücklich. Er erweitert keine Projektfreigaben automatisch. Ohne passende Freigabe greift Memory nicht auf Notizen zu.
+
+**Vorhandene Installation aktualisieren:** Lade den aktualisierten Repository-Code herunter und starte `memory-setup.cmd` erneut. Alternativ im Repository:
+
+```bat
+memory.cmd setup --apply
+```
+
+Das Setup übernimmt den bereits gespeicherten Vault und die bisherigen Projektfreigaben. Es kopiert den neuen Hook-Code in die lokale Installation; Notizen bleiben erhalten. Nur bei der Ersteinrichtung ohne Konfiguration fragt es nach den Pfaden. Danach die Agents neu starten.
+
+**Windows-Umlaute:** Hook-Eingaben und über stdin übergebene Notizen werden ausdrücklich als UTF-8 gelesen, unabhängig von der Windows-Konsolencodepage. Ein Regressionstest speichert und liest Umlaute mit einer simulierten cp1252-Ein-/Ausgabekonfiguration. Ein nativer Windows-Test steht noch aus.
+
+**Automatik prüfen:** Einen absichtlich markierten Testeintrag speichern lassen, anschließend die entstandene Datei im konfigurierten Vault kontrollieren und in einer neuen Sitzung im selben freigegebenen Projekt nach einem eindeutigen Prüfwort fragen. Ein ausgegebener Memory-Block allein bestätigt noch keinen erfolgreichen Speichervorgang.
+
 ### Automatische Funktionen
 
 - Beim Session-Start: Projekt anhand des Arbeitsordners erkennen, Projektordner im Vault unter `DevForge/` anlegen und letzten relevanten Stand laden.
@@ -157,3 +175,7 @@ Context Mode entfernen (nur wenn du das ausdrücklich möchtest): `context-mode 
 - [Context Mode](https://github.com/mksglu/context-mode) (Elastic License 2.0)
 
 Die Programme und Original-Skills bleiben Eigentum ihrer jeweiligen Rechteinhaber und werden nicht als eigene Software ausgegeben. Der Installer bezieht sie direkt; die Original-Lizenzhinweise bleiben erhalten. Context Mode speichert indexierte Ergebnisse lokal; lies dessen Datenschutzdokumentation, speichere keine Geheimnisse in den Index und genehmige ausschließlich benötigte Berechtigungen.
+
+### Manuelles remember unter Windows
+
+Text aus einer Pipe wird als UTF-8 gelesen. Das Programm, das die Pipe erzeugt, muss deshalb UTF-8 ausgeben; bereits vom Sender falsch kodierter Text wird nicht automatisch repariert. Der gespeicherte Notizinhalt bleibt Unicode. Bei Zeichen im Speicherpfad, die die Konsole nicht darstellen kann, zeigt remember diese Zeichen als Unicode-Escapes an. Die erfolgreiche Speicherung wird dadurch nicht mehr faelschlich als Fehler gemeldet. Diese Korrektur macht wiederholte remember-Aufrufe nicht idempotent: Ein erneuter Aufruf kann weiterhin eine weitere Notiz erzeugen.
