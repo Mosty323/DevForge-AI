@@ -1,7 +1,0 @@
-# Blender production
-- Establish aspect ratio, framing, aesthetic, output type, frame range, frame rate, target renderer and performance budget. Keep original scenes intact.
-- Use purposeful camera placement, focal length, depth, lighting and color management. Render an inexpensive thumbnail or representative frame first; assess silhouette, material response, exposure, clipping and composition before raising resolution or samples.
-- For animation, use named objects, clear keyframes, appropriate interpolation and readable timing. Scrub or render key frames and check continuity. For rigs, test deformation and applied transforms with the target export pipeline.
-- Save editable .blend separately from output media. For a full animation prefer image sequences so interrupted renders can resume; encode only if requested. Do not assume renderer/GPU availability.
-- For realtime export, check glTF/GLB or requested format, unit scale, axes, applied or evaluated modifiers, texture packaging, animation and bone compatibility. Confirm exporter API against the installed Blender version. Reimport a copy or inspect an exported asset in the target viewer when possible.
-- For CLI flags and Python use the matching Blender manual: https://docs.blender.org/manual/en/latest/advanced/command_line/arguments.html . Use Blender's native runtime and nonzero Python error exit codes; inspect artifacts before delivery.

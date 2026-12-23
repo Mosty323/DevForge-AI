@@ -4,9 +4,9 @@
     {"repo":"obra/superpowers","revision":"522986dabe61efd8bee711a6ffe30df679cf6195","select":["*"]},
     {"repo":"anthropics/skills","revision":"c82f95bc9d46711013adb11f692bcd915f559ce0","select":["frontend-design","skill-creator"]},
     {"repo":"vercel-labs/agent-skills","revision":"18e8440f8e9eebe072fe1617bf19af957e942a97","select":["react-best-practices","web-design-guidelines"]},
-    {"repo":"vercel-labs/agent-browser","revision":"879d395ebe80cb7f81d4725341d76e478bbc7844","select":["agent-browser"]},
-    {"repo":"vercel-labs/skills","revision":"97dc068369c333513f644050f39315cb745d73d4","select":["find-skills"]},
+    {"repo":"vercel-labs/agent-browser","revision":"4afc37cda839e2b6c6811c8967cfea98e8193492","select":["agent-browser"]},
+    {"repo":"vercel-labs/skills","revision":"248fea646fa7fdc2ebee05b7c083550047bc884b","select":["find-skills"]},
     {"repo":"EL4CTEO/blender-skills","revision":"164b01d081a3a45920402b527c0dddb4b02a3b14","select":["*"]}
   ],
-  "runtime": {"context-mode":"2.2.21","agent-browser":"0.45.1"}
+  "runtime": {"context-mode":"2.2.24","agent-browser":"0.45.1"}
 }

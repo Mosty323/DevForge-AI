@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).parents[1] / "memory" / "devforge_memory.py"
+SCRIPT = Path(__file__).parents[1] / "devforge" / "memory.py"
 spec = importlib.util.spec_from_file_location("devforge_memory", SCRIPT)
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
@@ -23,7 +23,8 @@ class MemoryTests(unittest.TestCase):
         self.vault.mkdir()
         self.home = self.root / "home"
         self.home.mkdir()
-        self.env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home),
+        clean = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
+        self.env = dict(clean, HOME=str(self.home), USERPROFILE=str(self.home),
                         CODEX_HOME=str(self.home / ".codex"))
         self.pa = patch.dict(os.environ, self.env, clear=True)
         self.pa.start()
@@ -69,6 +70,53 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("Verified cache fix.", notes[0].read_text())
         self.assertNotIn("Private chat", notes[0].read_text())
 
+    def block(self, **record):
+        return "`" * 3 + "devforge-memory\n" + json.dumps(record, ensure_ascii=False) + "\n" + "`" * 3
+
+    def test_text_after_block_and_invalid_block(self):
+        base = {"cwd": str(self.project), "session_id": "s"}
+        m.hook(dict(base, hook_event_name="SessionStart"), self.cfg)
+        text = self.block(category="knowledge", title="Größe prüfen", text="Geht.") + "\n\nNicht geprüft: Linux."
+        self.assertEqual(m.hook(dict(base, hook_event_name="Stop", last_assistant_message=text), self.cfg), {})
+        self.assertEqual(len(list(self.vault.rglob("*Größe-prüfen*.md"))), 1)
+        broken = dict(base, hook_event_name="Stop", last_assistant_message=self.block(category="nope", title="x", text="y"))
+        self.assertEqual(m.hook(broken, self.cfg)["decision"], "block")
+        self.assertEqual(m.hook(broken, self.cfg), {})
+
+    def test_prompts_only_get_new_matches(self):
+        folder = m.project_notes(self.project, self.cfg)
+        m.save_note(folder, "bug", "Login cache", "Stale login token.")
+        base = {"cwd": str(self.project), "session_id": "s", "hook_event_name": "UserPromptSubmit"}
+        m.hook(dict(base, hook_event_name="SessionStart"), self.cfg)
+        self.assertEqual(m.hook(dict(base, prompt="mach das bitte mit der Farbe"), self.cfg), {})
+        found = m.hook(dict(base, prompt="der login cache spinnt"), self.cfg)
+        self.assertIn("Stale login token", found["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(m.hook(dict(base, prompt="der login cache spinnt"), self.cfg), {})
+
+    def test_obsidian_links_index_and_update_in_place(self):
+        folder = m.project_notes(self.project, self.cfg)
+        project = folder / "Project.md"
+        project.write_text(project.read_text(encoding="utf-8") + "\nMy own line\n", encoding="utf-8")
+        first = m.save_note(folder, "bug", "Login cache", "Old cause.")
+        second = m.save_note(folder, "decision", "Login tokens", "Use short tokens for login.")
+        self.assertIn(f"/Bugs/{first.stem}|Login cache]]", second.read_text(encoding="utf-8"))
+        self.assertEqual(m.save_note(folder, "bug", "login cache", "New cause."), first)
+        text = first.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("---\nproject: \"alpha\"\ntype: bug\n"))
+        self.assertLess(text.index("New cause."), text.index("Old cause."))
+        page = project.read_text(encoding="utf-8")
+        self.assertIn("My own line", page)
+        self.assertEqual(page.count("## Bugs"), 1)
+        self.assertIn(f"/Decisions/{second.stem}|Login tokens]]", page)
+
+    def test_claude_hook_needs_no_shell(self):
+        script = self.root / "with space" / "devforge_memory.py"
+        handler = m.hook_handler("claude-code", script)
+        self.assertEqual([handler["command"], *handler["args"]], [sys.executable, str(script), "hook"])
+        # The string form that Git Bash broke in v1.1 has to be replaced, not duplicated.
+        old = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "C:\\py.exe C:\\x\\devforge_memory.py hook"}]}]}}
+        self.assertEqual(m.merge_hooks(old, handler)["hooks"]["Stop"], [{"hooks": [handler]}])
+
     def test_setup_merge_hooks_and_remove(self):
         old = {"hooks": {"Stop": [{"hooks": [{"type":"command","command":"other-hook"}]}]},
                "permissions": {"deny": ["Bash(example)"]}}
@@ -76,9 +124,9 @@ class MemoryTests(unittest.TestCase):
         claude.parent.mkdir()
         claude.write_text(json.dumps(old))
         args = [sys.executable, str(SCRIPT), "setup", "--vault", str(self.vault),
-                "--project", str(self.project), "--apply", "--yes"]
+                "--project", str(self.project), "--agents", "both", "--apply", "--yes"]
         subprocess.run(args, check=True, env=self.env, stdout=subprocess.PIPE)
-        subprocess.run(args, check=True, env=self.env, stdout=subprocess.PIPE)
+        subprocess.run([sys.executable, str(SCRIPT), "setup", "--apply", "--yes"], check=True, env=self.env, stdout=subprocess.PIPE)
         config = json.loads(claude.read_text())
         self.assertEqual(config["permissions"], old["permissions"])
         self.assertEqual(len(config["hooks"]["Stop"]), 2)
@@ -86,12 +134,17 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(set(codex["hooks"]), set(m.EVENTS))
         actual = self.home / ".devforge-ai" / "memory" / "devforge_memory.py"
         payload = json.dumps({"cwd": str(self.project), "session_id":"smoke", "hook_event_name":"SessionStart"})
-        proc = subprocess.run([sys.executable,str(actual),"hook"], input=payload, text=True, capture_output=True,
+        handler = config["hooks"]["Stop"][1]["hooks"][0]
+        proc = subprocess.run([handler["command"], *handler["args"]], input=payload, text=True, capture_output=True,
                               check=True, env=self.env, cwd=self.project)
         self.assertIn("additionalContext", json.loads(proc.stdout)["hookSpecificOutput"])
         subprocess.run([sys.executable,str(actual),"remember","--category","status","--title","Handoff",
                         "--text","Tests passed."], check=True, env=self.env, cwd=self.project,
                        stdout=subprocess.PIPE)
+        for command, expected in (("status", "claude-code hooks: ok"), ("recall", "Tests passed.")):
+            out = subprocess.run([sys.executable, str(actual), command] + ["handoff"] * (command == "recall"), check=True,
+                                 env=self.env, cwd=self.project, capture_output=True, encoding="utf-8").stdout
+            self.assertIn(expected, out)
         subprocess.run([sys.executable,str(actual),"remove","--apply"], check=True, env=self.env,
                        stdout=subprocess.PIPE)
         self.assertEqual(json.loads(claude.read_text()), old)

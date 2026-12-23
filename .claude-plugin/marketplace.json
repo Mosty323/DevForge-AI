@@ -1,0 +1,12 @@
+{
+  "name": "devforge",
+  "description": "DevForge AI for Claude Code",
+  "owner": { "name": "Mosty323" },
+  "plugins": [
+    {
+      "name": "devforge-ai",
+      "source": "./",
+      "description": "Development, design, 3D and context-efficient agent workflows with Obsidian memory."
+    }
+  ]
+}

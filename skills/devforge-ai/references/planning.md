@@ -1,2 +1,0 @@
-# Implementation planning
-Inspect current conventions, entry points, dependencies, and affected interfaces first. For significant changes, list deliverables, acceptance criteria, risk/compatibility constraints, and small verifiable steps. Sequence dependencies before consumers and include migration/rollback only when applicable. Avoid speculative rewrites and unrelated refactors. Keep the plan updated as evidence changes. Run targeted verification at each meaningful milestone and a final check on touched behavior.

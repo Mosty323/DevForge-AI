@@ -1,2 +1,0 @@
-# React engineering
-Follow the installed framework version and existing patterns. Prefer server-side work where supported and appropriate; keep client boundaries small. Avoid redundant effect-driven state, duplicated data, unstable keys, fetch waterfalls and oversized imports. Make async errors and loading states explicit. Profile before adding memoization or optimization complexity. Preserve accessibility and type safety; validate with the project's lint, typecheck, tests and build when available. Consult matching official documentation for version-sensitive APIs.

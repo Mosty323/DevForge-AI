@@ -1,2 +1,0 @@
-# Web UX audit
-Audit hierarchy, clarity, responsive layout, contrast, keyboard focus, semantics, labels, accessible names, form errors, target sizes, and motion preferences. Use meaningful status feedback and avoid dark patterns. Check text resizing, long labels, and narrow screens. Prefer native elements. Use automated checks as supporting evidence, not proof of full accessibility; manually inspect core flows. Rank issues by user impact and verify fixes visually and functionally.

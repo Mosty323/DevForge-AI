@@ -1,2 +1,0 @@
-# Test-driven development
-For a behavior change with a suitable test harness, write a focused test that exercises the public behavior and fails for the intended reason; implement the minimal correct change, run it again, and refactor only with green tests. Cover important boundary and failure cases. Test observable outcomes, not private implementation details. Use existing conventions and avoid introducing a heavyweight harness for a small fix unless needed. If tests cannot run, report that rather than marking them passed.

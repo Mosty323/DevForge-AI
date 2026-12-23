@@ -1,6 +1,5 @@
-#!/usr/bin/env python3
-"""DevForge AI local installer. Run with no arguments to preview; --apply changes the selected PC."""
-import argparse
+"""Installs the pinned skills and tools, and removes them again."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -8,11 +7,12 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parent
-MANIFEST = json.loads((ROOT / "sources.json").read_text(encoding="utf-8"))
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+VERSION = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))["version"]
+MANIFEST = json.loads((HERE / "sources.json").read_text(encoding="utf-8"))
 AGENTS = ("codex", "claude-code")
 VERSIONS = MANIFEST["runtime"]
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -29,12 +29,22 @@ def invoke(args, *, cwd=None, capture=False):
         # Only pass controlled manifest/program arguments to batch launchers.
         if any(re.search(r'[&|<>^%!"\r\n]', v) for v in argv):
             raise RuntimeError("Unsafe character in batch argument")
-        argv = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/s", "/c",
-                '"' + subprocess.list2cmdline(argv) + '"']
+        # One string: with a list, subprocess would escape the outer quotes and cmd.exe rejects that.
+        argv = f'"{os.environ.get("COMSPEC", "cmd.exe")}" /d /s /c "{subprocess.list2cmdline(argv)}"'
     print("+", subprocess.list2cmdline([str(x) for x in args]), flush=True)
-    return subprocess.run(argv, cwd=cwd, check=True, text=True,
-                          capture_output=capture).stdout if capture else subprocess.run(
-                              argv, cwd=cwd, check=True).returncode
+    return subprocess.run(argv, cwd=cwd, check=True, stdout=subprocess.PIPE if capture else None,
+                          encoding="utf-8", errors="replace").stdout
+
+
+def confirm(question):
+    if input(question + " [y/N] ").strip().lower() in ("y", "yes", "j", "ja"):
+        return True
+    print("No changes made.")
+    return False
+
+
+def record_path():
+    return Path.home() / ".devforge-ai" / "skills.json"
 
 
 def version_tuple(text):
@@ -46,7 +56,12 @@ def version_tuple(text):
 
 def locations(home):
     return {"codex": home / ".agents" / "skills",
-            "claude-code": home / ".claude" / "skills"}
+            "claude-code": Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude") / "skills"}
+
+
+def detected_agents():
+    found = tuple(a for a, program in zip(AGENTS, ("codex", "claude")) if shutil.which(program))
+    return found or AGENTS
 
 
 def skill_name(folder):
@@ -67,7 +82,8 @@ def fingerprint(folder):
             raise RuntimeError(f"Unexpected symlink in skill: {item}")
         if item.is_file() and "__pycache__" not in item.parts and item.suffix != ".pyc":
             h.update(item.relative_to(folder).as_posix().encode() + b"\0")
-            h.update(hashlib.sha256(item.read_bytes()).digest())
+            # Git may check out CRLF on Windows; that is not a changed skill.
+            h.update(hashlib.sha256(item.read_bytes().replace(b"\r\n", b"\n")).digest())
     return h.hexdigest()
 
 
@@ -109,45 +125,67 @@ def acquire(source, parent):
     return selected
 
 
-def materialize(sources, targets):
-    """Plan all conflicts first; never overwrite existing user skills."""
+def materialize(sources, targets, record):
+    """Install skills, update untouched ones from an earlier run, and never overwrite user changes."""
     desired = {}
     for folder in sources:
         name = skill_name(folder)
         if name in desired:
             raise RuntimeError(f"Duplicate skill name: {name}")
         desired[name] = (folder, fingerprint(folder))
-    todo = []
+    installed = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+    todo, kept = [], []
     for target in targets:
         for name, (folder, sha) in desired.items():
             dest = target / name
-            if dest.is_symlink():
-                raise RuntimeError(f"Existing symlink not modified: {dest}")
-            if dest.exists():
-                if not dest.is_dir() or fingerprint(dest) != sha:
-                    raise RuntimeError(f"Existing skill differs; move or back it up manually: {dest}")
-                continue
-            todo.append((folder, dest))
+            if dest.is_symlink() or dest.exists():
+                current = fingerprint(dest) if dest.is_dir() and not dest.is_symlink() else None
+                if current == sha:
+                    installed[str(dest)] = sha
+                    continue
+                if current is None or installed.get(str(dest)) != current:
+                    kept.append(dest)
+                    continue
+            todo.append((folder, dest, sha))
     made = []
     try:
-        for folder, dest in todo:
+        for folder, dest, sha in todo:
             dest.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(prefix=".devforge-", dir=dest.parent) as temp:
-                staging = Path(temp) / "skill"
+                staging, previous = Path(temp) / "skill", Path(temp) / "previous"
                 shutil.copytree(folder, staging)
-                if dest.exists() or dest.is_symlink():
-                    raise RuntimeError(f"Destination unexpectedly appeared: {dest}")
-                staging.rename(dest)
-                made.append(dest)
-    except Exception:
-        for dest in reversed(made):
-            shutil.rmtree(dest)
-        raise
-    print(f"Installed {len(made)} new skill folders; {len(desired)} skills per selected agent.")
+                if dest.exists():
+                    dest.rename(previous)
+                try:
+                    staging.rename(dest)
+                except OSError:
+                    if previous.exists():
+                        previous.rename(dest)
+                    raise
+            installed[str(dest)] = sha
+            made.append(dest)
+    finally:
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(json.dumps(installed, indent=2) + "\n", encoding="utf-8")
+    print(f"Installed or updated {len(made)} skill folders; {len(desired)} skills per selected agent.")
+    if kept:
+        print("Kept your own versions (move them away and run again to replace them):", *kept, sep="\n  ")
     return len(desired)
 
 
-def doctor(agents, *, runtime=True):
+def context_mode_agents(agents):
+    """Leave out Claude Code when Context Mode already runs there as a plugin; twice means duplicate hooks."""
+    settings = locations(Path.home())["claude-code"].parent / "settings.json"
+    try:
+        plugins = json.loads(settings.read_text(encoding="utf-8-sig")).get("enabledPlugins", {})
+    except (OSError, ValueError, AttributeError):
+        plugins = {}
+    active = any(name.startswith("context-mode@") and on for name, on in plugins.items())
+    return [a for a in agents if not (a == "claude-code" and active)]
+
+
+def check(agents):
+    """Print the programs found on this PC and return what a full setup still needs."""
     missing = []
     for cmd in ("git", "node", "npm"):
         available = shutil.which(cmd)
@@ -171,62 +209,69 @@ def doctor(agents, *, runtime=True):
             print("Blender 5.2+ recommended for original Blender tools.")
     else:
         print("Blender missing or not on PATH. Set BLENDER_EXE to its executable or install Blender 5.2+.")
-    if runtime:
-        for cmd in VERSIONS:
-            print(f"{cmd}: {shutil.which(cmd) or 'not installed'}")
+    for cmd in VERSIONS:
+        print(f"{cmd}: {shutil.which(cmd) or 'not installed yet'}")
     return missing
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--agents", choices=("both", *AGENTS), default="both")
-    parser.add_argument("--apply", action="store_true", help="Download and install after explicit confirmation")
-    parser.add_argument("--yes", action="store_true", help="Skip DevForge confirmation only; Context Mode still asks")
-    parser.add_argument("--skills-only", action="store_true", help="Install skill folders only, without npm tools or hooks")
-    parser.add_argument("--doctor", action="store_true", help="Check programs only; do not install")
-    args = parser.parse_args()
-    agents = AGENTS if args.agents == "both" else (args.agents,)
+def setup(args):
+    agents = {"auto": detected_agents(), "both": AGENTS}.get(args.agents) or (args.agents,)
     targets = [locations(Path.home())[a] for a in agents]
-    print("DevForge AI 1.0 |", ", ".join(agents))
+    print(f"DevForge AI {VERSION} |", ", ".join(agents))
     print("Skill directories:", *targets, sep="\n  ")
     print("Pinned source repositories:", *[s["repo"] + "@" + s["revision"][:8] for s in MANIFEST["sources"]], sep="\n  ")
     if not args.skills_only:
         print("Global npm tools:", ", ".join(f"{n}@{v}" for n, v in VERSIONS.items()))
         print("Agent Browser downloads Chrome for Testing. Context Mode will preview and set up hooks/MCP for selected agents.")
-    if args.doctor or not args.apply:
-        doctor(agents, runtime=not args.skills_only)
-        print("No changes made. Run with --apply to install.")
-        return 0
-    if not args.yes:
-        if input("Install the listed third-party tools and skills? [y/N] ").strip().lower() not in ("y", "yes"):
-            print("No changes made.")
-            return 0
+    if not args.apply:
+        print("Preview only. Add --apply to install.")
+        return
+    if not args.yes and not confirm("Install the listed third-party tools and skills?"):
+        return
     if not shutil.which("git"):
         raise RuntimeError("Install Git first: https://git-scm.com/downloads")
     if not args.skills_only:
-        missing = doctor(agents, runtime=False)
+        missing = check(agents)
         if missing:
             raise RuntimeError("Install these prerequisites first: " + ", ".join(missing))
-    with tempfile.TemporaryDirectory(prefix="devforge-sources-") as work:
-        sources = [ROOT / "skills" / "devforge-ai"]
-        for source in MANIFEST["sources"]:
-            sources.extend(acquire(source, Path(work)))
-        materialize(sources, targets)
+    with tempfile.TemporaryDirectory(prefix="devforge-sources-") as work, ThreadPoolExecutor() as pool:
+        sources = sorted((ROOT / "skills").iterdir())
+        for found in pool.map(lambda source: acquire(source, Path(work)), MANIFEST["sources"]):
+            sources.extend(found)
+        materialize(sources, targets, record_path())
     if not args.skills_only:
         # Official published npm packages. No permission relaxation or sudo.
         invoke(["npm", "install", "-g", *[f"{name}@{v}" for name, v in VERSIONS.items()]])
         invoke(["agent-browser", "install"])
-        selected = ",".join(agents)
-        invoke(["context-mode", "setup", "--agents", selected, "--dry-run"])
-        invoke(["context-mode", "setup", "--agents", selected])
-        invoke(["context-mode", "doctor", "--agents", selected])
-    print("Completed requested installation. Reopen the selected agents and run their diagnostics.")
-    return 0
+        selected = ",".join(context_mode_agents(agents))
+        if selected != ",".join(agents):
+            print("Context Mode already runs as a Claude Code plugin; its setup is skipped there.")
+        if selected:
+            invoke(["context-mode", "setup", "--agents", selected, "--dry-run"])
+            invoke(["context-mode", "setup", "--agents", selected])
+            invoke(["context-mode", "doctor", "--agents", selected])
+    print("Skills installed. Reopen the selected agents.")
 
 
-if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except (RuntimeError, subprocess.CalledProcessError, OSError, EOFError) as e:
-        print(f"DevForge stopped: {e}\nPreviously completed steps may remain; review the output.", file=sys.stderr)
-        sys.exit(1)
+def remove(args):
+    """Delete only skill folders this installer created and nobody changed since; False if the user declines."""
+    record = record_path()
+    installed = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+    ours, kept = [], []
+    for name, sha in installed.items():
+        folder = Path(name)
+        if folder.is_dir() and not folder.is_symlink() and folder.parent.name == "skills":
+            (ours if fingerprint(folder) == sha else kept).append(folder)
+    print("Skill folders to delete:", *(ours or ["none"]), sep="\n  ")
+    if kept:
+        print("Changed by you, will be kept:", *kept, sep="\n  ")
+    if not args.apply:
+        print("Preview only. Add --apply to remove.")
+        return True
+    if not args.yes and not confirm("Delete these skill folders and the memory hooks?"):
+        return False
+    for folder in ours:
+        shutil.rmtree(folder)
+    record.unlink(missing_ok=True)
+    print("Skills removed. The npm tools stay: npm uninstall -g", *VERSIONS)
+    return True
